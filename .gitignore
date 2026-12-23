@@ -1,0 +1,5 @@
+out/
+gcc-arm-none-eabi/
+*.GCF
+__pycache__/
+!dist/*.GCF

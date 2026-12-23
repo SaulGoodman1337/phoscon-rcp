@@ -1,0 +1,58 @@
+diff --git a/src/HAL/samr21Radio.c b/src/HAL/samr21Radio.c
+index 5f066f6..9a69cb4 100755
+--- a/src/HAL/samr21Radio.c
++++ b/src/HAL/samr21Radio.c
+@@ -419,6 +419,9 @@ static void rxJob_prepareImmediateAck()
+     );
+ 
+     s_rxAckFrameBuffer[0] = s_rxOtAckFrame.mLength;
++    // Fix: report frame-pending of the Imm-Ack to the host, otherwise indirect frames are never sent
++    s_rxBuffer[s_activeRxBuffer].otFrame.mInfo.mRxInfo.mAckedWithFramePending = s_rxBuffer[s_activeRxBuffer].framePending;
++    s_rxBuffer[s_activeRxBuffer].otFrame.mInfo.mRxInfo.mAckedWithSecEnhAck = false;
+ }
+ 
+ // IEEE 802.15.4 2015+
+@@ -584,13 +587,19 @@ static void rx_handleAddrField()
+         s_rxBuffer[s_activeRxBuffer].framePending = false;
+ 
+         if(srcAddr.mType == OT_MAC_ADDRESS_TYPE_EXTENDED){
+-            if(utilsSoftSrcMatchExtFindEntry(&srcAddr.mAddress.mExtAddress) > 0){
++            // Fix: table holds ext addresses in reversed byte order (see OT src_match_controller), index 0 is valid
++            otExtAddress revExtAddr;
++            for (uint8_t i = 0; i < sizeof(otExtAddress); i++)
++            {
++                revExtAddr.m8[i] = srcAddr.mAddress.mExtAddress.m8[sizeof(otExtAddress) - 1 - i];
++            }
++            if(utilsSoftSrcMatchExtFindEntry(&revExtAddr) >= 0){
+                 s_rxBuffer[s_activeRxBuffer].framePending = true;
+             }
+         }
+ 
+         if(srcAddr.mType == OT_MAC_ADDRESS_TYPE_SHORT){
+-            if(utilsSoftSrcMatchShortFindEntry(srcAddr.mAddress.mShortAddress) > 0){
++            if(utilsSoftSrcMatchShortFindEntry(srcAddr.mAddress.mShortAddress) >= 0){
+                 s_rxBuffer[s_activeRxBuffer].framePending = true;
+             }
+         }
+@@ -622,6 +631,8 @@ static void rxJob_handleFcf()
+ 
+     s_rxBuffer[s_activeRxBuffer].otFrame.mInfo.mRxInfo.mTimestamp = samr21Rtc_getTimestamp();
+     s_rxBuffer[s_activeRxBuffer].otFrame.mChannel = samr21Trx_getAktiveChannel(); 
++    s_rxBuffer[s_activeRxBuffer].otFrame.mInfo.mRxInfo.mAckedWithFramePending = false;
++    s_rxBuffer[s_activeRxBuffer].otFrame.mInfo.mRxInfo.mAckedWithSecEnhAck = false;
+ 
+     // +4 => 1Byte phyLen, 2Byte FCF, 1Byte DSN
+     if (!samr21Trx_realtimeFramebufferDownload(s_rxBuffer[s_activeRxBuffer].frameBuffer, 4))
+diff --git a/src/openthread-core-r21-config.h b/src/openthread-core-r21-config.h
+index 661f8ea..f2bed65 100755
+--- a/src/openthread-core-r21-config.h
++++ b/src/openthread-core-r21-config.h
+@@ -53,7 +53,7 @@ extern uint32_t __d_nv_mem_end;
+  * The platform-specific string to insert into the OpenThread version string.
+  *
+  */
+-#define OPENTHREAD_CONFIG_PLATFORM_INFO "CONBEE2_RASPBEE2_0x" STR(OT_SAMR21_PLATFORM_VERSION_MAJOR) STR(OT_SAMR21_PLATFORM_VERSION_MAJOR) "0900"
++#define OPENTHREAD_CONFIG_PLATFORM_INFO "CONBEE2_RASPBEE2_0x" STR(OT_SAMR21_PLATFORM_VERSION_MAJOR) STR(OT_SAMR21_PLATFORM_VERSION_MAJOR) "0901"
+ 
+ /**
+  * @def OPENTHREAD_CONFIG_PLATFORM_FLASH_API_ENABLE
